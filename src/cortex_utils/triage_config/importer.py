@@ -8,6 +8,7 @@ import re
 import psycopg2
 import yaml
 
+from cortex_utils.db import try_rollback
 from cortex_utils.triage_config.models import EmailMappingAction, RulesConfig
 
 logger = logging.getLogger(__name__)
@@ -546,7 +547,7 @@ def import_yaml_to_db(
         return new_version
 
     except Exception as e:
-        conn.rollback()
+        try_rollback(conn)
         raise ConfigImportError(f"Failed to import config: {e}") from e
     finally:
         cursor.close()

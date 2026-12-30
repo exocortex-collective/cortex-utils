@@ -460,6 +460,8 @@ def dead_letter_retry(
                 priority=priority,
             )
             click.echo(f"Retried {count} jobs")
+            if conn.closed:  # retry_jobs() stopped early
+                ctx.exit(1)
     finally:
         conn.close()
 

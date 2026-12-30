@@ -31,6 +31,7 @@ from typing import Any
 
 import psycopg2
 
+from cortex_utils.db import try_rollback
 from cortex_utils.log import get_logger
 from cortex_utils.queue.ops import QueueError, _tx, enqueue, index_present
 
@@ -492,12 +493,13 @@ class DeadLetterManager:
         `priority` is passed through to each re-enqueue. This is the bulk entry
         point, so -100 is almost always what you want here -- see retry_job.
 
-        Returns count of jobs retried.
+        Returns count of jobs retried. If the connection dies, the rest are left
+        for the next call.
         """
         jobs = self.list_jobs(queue_name=queue_name, since=since, limit=10000)
         retried = 0
 
-        for job in jobs:
+        for attempted, job in enumerate(jobs, 1):
             # Per-job guard: without it one bad row aborts the shared connection
             # and every remaining job in the batch fails for a reason that has
             # nothing to do with it, losing the partial progress.
@@ -505,13 +507,18 @@ class DeadLetterManager:
                 if self.retry_job(job["id"], dry_run=dry_run, priority=priority):
                     retried += 1
             except psycopg2.Error as exc:
-                self.conn.rollback()
                 log.error(
                     "Dead letter retry failed",
                     dead_letter_id=job["id"],
                     queue=job.get("queue_name"),
                     error=str(exc),
                 )
+                if not try_rollback(self.conn):
+                    log.error(
+                        "Dead letter retry stopped: the connection is unusable",
+                        not_attempted=len(jobs) - attempted,
+                    )
+                    break
 
         log.info("Retried dead letter jobs", count=retried, dry_run=dry_run)
         return retried
