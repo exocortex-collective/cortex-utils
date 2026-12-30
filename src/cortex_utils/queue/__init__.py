@@ -70,9 +70,6 @@ from cortex_utils.queue.retry import (
 from cortex_utils.queue.retry import (
     compute_backoff_delay as compute_backoff_delay,
 )
-from cortex_utils.queue.retry import (
-    ready_predicate as ready_predicate,
-)
 from cortex_utils.queue.schema import (
     REQUIRED_COLUMNS as REQUIRED_COLUMNS,
 )
@@ -99,13 +96,12 @@ from cortex_utils.queue.stats import (
 )
 
 # The surface a consumer should reach for. Everything else stays importable by
-# its full path -- nothing is removed -- but is no longer advertised here.
+# its full path, but is no longer advertised here.
 #
 # It had grown three generations deep: two inspection APIs, two ways to create
 # the schema, and every migration internal exported at top level, which invited
 # consumers to call the individual pieces that ensure_queue_schema() exists to
-# sequence. A new consumer's plausible-looking first day was ensure_queue_table()
-# plus retry.fail_or_retry -- both wrong, neither warning.
+# sequence.
 __all__ = [
     # Boot. One entry point: it sequences the DDL, the migrations, the
     # dead-letter table and the first partitions, in that order.

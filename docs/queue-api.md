@@ -117,14 +117,6 @@ claimed. Report through `complete()` / `release()` / `fail_or_retry()`. It is
 also a *server* timestamp, so compare it server-side rather than against a local
 `datetime.now()`.
 
-> **Status on the cortex queue, as of this writing.** All five cortex workers
-> still hand-write their own claim SQL and **none of them set `claimed_by`**, so
-> on that queue the claim token currently protects nothing. The column exists;
-> the primitives are not yet the ones claiming. Migrating those five is
-> cortex-i5jc. cryo goes through these primitives and does have the property.
-> This section describes what the API guarantees to a caller who uses it — not a
-> property the production queue has today.
-
 **`worker` is required and must be non-empty** — `QueueError` otherwise. It is
 the claim token, and it is the whole point: `complete()` and `release()` match
 on it, so a worker that stalled past its visibility timeout cannot report on a
@@ -189,25 +181,6 @@ Use this when the work **was attempted and failed**. Spends an attempt, then:
 
 The backoff constants are the library's, overridable per call. Do not
 hand-copy them.
-
-> **`ready_predicate()` is deprecated for the same reason.** It splices an SQL
-> fragment into a claim query the caller writes themselves — which is the
-> library subsidising violations of its own rule. It exists because the five
-> unmigrated workers need it, and it should die in the same migration they do.
-> Do not reach for it in new code; call `claim()`.
-
-> **Migration trap.** `cortex_utils.queue.retry.fail_or_retry` is a different,
-> older function that returns `"retrying"` where this one returns `"pending"`.
-> Swapping the import without updating an `== "retrying"` check yields a
-> comparison that is **silently always false**.
->
-> It has **five production callers** — `triage`'s `worker.py`, `labeling_worker.py`
-> and `teach_bot.py`, and `postmark`'s `parse_worker.py` and
-> `attachment_worker.py` — all on its older signature, where `max_attempts` is
-> the 4th positional argument rather than `error`. `teach_bot.py` branches on
-> the return value, so it is the one that breaks silently rather than loudly.
->
-> Do not import it in new code. Migrating those five is tracked as cortex-i5jc.
 
 ---
 
@@ -620,17 +593,9 @@ the row in hand anyway, and without it a consumer needing the age of the work
 runs a second query per claimed row. Worth a `TypedDict` now the set has
 settled.
 
-**Two entry points are deprecated as of this release.**
-`cortex_utils.queue.retry.fail_or_retry` and `ready_predicate` now raise
-`DeprecationWarning`. Use `ops.fail_or_retry` (it matches the claim token) and
-`claim()`. Note the return values differ: the legacy one says `"retrying"` where
-`ops` says `"pending"`, so swapping the import without updating an
-`== "retrying"` check gives you a comparison that is silently always false.
-
 `__all__` now lists only the surface you should reach for — boot, work, watch,
-operate. Everything else stays importable **by name** from `cortex_utils.queue`;
-nothing was removed. The one case that does change is `import *`, which no
-longer pulls in the 18 unadvertised names. It is simply no longer advertised, because the package had
+operate. Everything else stays importable **by name** from `cortex_utils.queue`.
+It is simply no longer advertised, because the package had
 accumulated two inspection APIs, two ways to create the schema, and every
 migration internal at top level, which invited callers to run the pieces that
 `ensure_queue_schema()` exists to sequence.

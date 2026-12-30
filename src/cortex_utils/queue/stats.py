@@ -1,24 +1,10 @@
 """Queue statistics and monitoring."""
 
-from datetime import datetime
 from typing import Any
 
 import psycopg2
 
-from cortex_utils.log import get_logger
-
-log = get_logger()
-
-
-def _server_now(conn: psycopg2.extensions.connection) -> datetime:
-    """Wall clock from the server, so a reported timestamp matches the data.
-
-    The history window's boundary is the server's NOW(); stamping the
-    report with this process's clock would put two clocks in one document.
-    """
-    with conn.cursor() as cur:
-        cur.execute("SELECT NOW()")
-        return cur.fetchone()[0]
+from cortex_utils.queue.ops import _tx
 
 
 def get_queue_stats(
@@ -35,7 +21,7 @@ def get_queue_stats(
         Dictionary with queue stats by queue name
     """
 
-    with conn.cursor() as cur:
+    with _tx(conn) as cur:
         # Current status counts
         cur.execute(
             """
@@ -66,6 +52,10 @@ def get_queue_stats(
             (history_hours,),
         )
         history_rows = cur.fetchall()
+
+        # The server's clock, like the history window above.
+        cur.execute("SELECT NOW()")
+        timestamp = cur.fetchone()[0]
 
     # Build stats by queue
     stats: dict[str, dict[str, int]] = {}
@@ -102,7 +92,7 @@ def get_queue_stats(
     return {
         "queues": stats,
         "history_hours": history_hours,
-        "timestamp": _server_now(conn).isoformat(),
+        "timestamp": timestamp.isoformat(),
     }
 
 
@@ -111,7 +101,7 @@ def get_queue_depth(conn: psycopg2.extensions.connection) -> dict[str, int]:
 
     This is a lightweight query for monitoring.
     """
-    with conn.cursor() as cur:
+    with _tx(conn) as cur:
         cur.execute(
             """
             SELECT queue_name, COUNT(*)
@@ -134,7 +124,7 @@ def get_stale_jobs(
     These may indicate crashed workers.
     """
 
-    with conn.cursor() as cur:
+    with _tx(conn) as cur:
         cur.execute(
             """
             SELECT
