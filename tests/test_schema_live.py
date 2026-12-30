@@ -902,7 +902,7 @@ def test_boot_releases_the_lock_it_took(conn) -> None:
 
 
 def test_a_boot_that_fails_mid_ddl_keeps_its_error_and_its_lock_release(conn) -> None:
-    """The finally-unlock runs on a possibly-ABORTED transaction.
+    """The unlock runs on a possibly-ABORTED transaction.
 
     A clean refusal is not the case -- those happen before any DDL, so the
     transaction is fine and the unlock works either way. What matters is a
@@ -940,7 +940,7 @@ def test_a_boot_that_fails_mid_ddl_keeps_its_error_and_its_lock_release(conn) ->
 
 
 def test_a_refused_boot_does_not_leak_the_schema_lock(conn) -> None:
-    """The finally-unlock runs on a possibly-aborted transaction. Without a
+    """The unlock runs on a possibly-aborted transaction. Without a
     rollback first it raises InFailedSqlTransaction -- replacing the real error
     with a confusing one AND leaving a SESSION-scoped advisory lock held for
     the life of the connection, which serialises every later boot on it behind

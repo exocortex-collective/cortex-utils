@@ -1199,6 +1199,36 @@ def test_every_primitive_that_touches_claimed_by_names_the_remedy() -> None:
 
 
 @pytest.mark.parametrize(
+    ("step", "raised"),
+    [
+        (QueueError("wrong shape"), QueueError),
+        (KeyboardInterrupt(), KeyboardInterrupt),
+        ("ok", psycopg2.OperationalError),
+    ],
+)
+def test_a_failed_unlock_is_raised_only_when_the_schema_step_succeeded(
+    monkeypatch, step, raised
+) -> None:
+    from cortex_utils.queue import schema
+
+    conn = _conn(fetchone=(True,))
+    conn.closed = 0
+    conn.cur.raise_on = "pg_advisory_unlock"
+    conn.cur.error = psycopg2.OperationalError("canceled")
+    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", MagicMock(side_effect=[step]))
+    with pytest.raises(raised):
+        schema.ensure_queue_schema(conn)
+    assert "pg_advisory_unlock" in conn.cur.executed[-1][0]
+
+
+def test_a_failed_rollback_does_not_hide_the_missing_column_remedy() -> None:
+    conn = _conn_without_claimed_by()
+    conn.rollback.side_effect = psycopg2.InterfaceError("connection already closed")
+    with pytest.raises(QueueError, match="ensure_claim_token_column"):
+        claim(conn, "triage", WORKER)
+
+
+@pytest.mark.parametrize(
     ("bad_column", "sql"),
     [
         # The primary message names the typo, but str(exc) carries the LINE

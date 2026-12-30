@@ -32,6 +32,7 @@ from cortex_utils.queue.dead_letter import DeadLetterManager
 from cortex_utils.queue.ops import (
     DEFAULT_MAX_ATTEMPTS,
     QueueError,
+    _try_rollback,
     _tx,
     ensure_attempt_columns_not_null,
     ensure_claim_token_column,
@@ -365,31 +366,34 @@ def ensure_queue_schema(
         # and an xact lock would be released by the first one.
         cur.execute("SELECT pg_advisory_lock(hashtext('cortex_queue_schema'))")
     try:
-        return _ensure_queue_schema_locked(conn, extra_indexes)
-    finally:
-        # The transaction may be aborted -- a step above may have failed
-        # mid-DDL -- and the unlock would then raise InFailedSqlTransaction,
-        # replacing the real error with a confusing one AND leaving a
-        # SESSION-scoped lock held for the life of the connection, which
-        # serialises every later boot on it behind a lock nobody holds
-        # deliberately. Clear the transaction first, and never let this
-        # displace the exception that sent us here.
+        result = _ensure_queue_schema_locked(conn, extra_indexes)
+    except BaseException:
+        # Never let the unlock displace the exception that sent us here.
         try:
-            conn.rollback()
-        except Exception:  # noqa: BLE001 -- a dead connection releases it anyway
-            log.warning("Could not clear the transaction before unlocking")
-        with _tx(conn) as cur:
-            cur.execute("SELECT pg_advisory_unlock(hashtext('cortex_queue_schema'))")
-            if not cur.fetchone()[0]:
-                # False means this session did not hold it, so the lock/unlock
-                # pairing broke -- someone unlocked underneath us, or the lock
-                # was never taken. Logged rather than raised: this runs in a
-                # finally, and raising here would replace whatever real error
-                # sent us into it.
-                log.warning(
-                    "Released a schema lock this session did not hold",
-                    hint="lock/unlock pairing in ensure_queue_schema",
-                )
+            _unlock_schema(conn)
+        except psycopg2.Error as exc:
+            log.warning("Could not release the schema lock", error=str(exc))
+        raise
+    _unlock_schema(conn)
+    return result
+
+
+def _unlock_schema(conn: psycopg2.extensions.connection) -> None:
+    # The transaction may be aborted -- a step may have failed mid-DDL -- and
+    # the unlock would then raise InFailedSqlTransaction, leaving a
+    # SESSION-scoped lock held for the life of the connection, which serialises
+    # every later boot on it behind a lock nobody holds deliberately.
+    _try_rollback(conn)
+    with _tx(conn) as cur:
+        cur.execute("SELECT pg_advisory_unlock(hashtext('cortex_queue_schema'))")
+        if not cur.fetchone()[0]:
+            # False means this session did not hold it, so the lock/unlock
+            # pairing broke -- someone unlocked underneath us, or the lock
+            # was never taken.
+            log.warning(
+                "Released a schema lock this session did not hold",
+                hint="lock/unlock pairing in ensure_queue_schema",
+            )
 
 
 def _ensure_queue_schema_locked(
