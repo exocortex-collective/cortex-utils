@@ -1198,16 +1198,25 @@ def test_every_primitive_that_touches_claimed_by_names_the_remedy() -> None:
         assert "search_path" in str(excinfo.value), label
 
 
-def test_a_failed_unlock_does_not_hide_the_schema_error(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("step", "raised"),
+    [
+        (QueueError("wrong shape"), QueueError),
+        (KeyboardInterrupt(), KeyboardInterrupt),
+        ("ok", psycopg2.OperationalError),
+    ],
+)
+def test_a_failed_unlock_is_raised_only_when_the_schema_step_succeeded(
+    monkeypatch, step, raised
+) -> None:
     from cortex_utils.queue import schema
 
     conn = _conn(fetchone=(True,))
+    conn.closed = 0
     conn.cur.raise_on = "pg_advisory_unlock"
     conn.cur.error = psycopg2.OperationalError("canceled")
-    monkeypatch.setattr(
-        schema, "_ensure_queue_schema_locked", MagicMock(side_effect=QueueError("wrong shape"))
-    )
-    with pytest.raises(QueueError, match="wrong shape"):
+    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", MagicMock(side_effect=[step]))
+    with pytest.raises(raised):
         schema.ensure_queue_schema(conn)
     assert "pg_advisory_unlock" in conn.cur.executed[-1][0]
 
