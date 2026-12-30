@@ -559,6 +559,9 @@ bug was to re-read `failures()` after the raise and infer.
 `retry_job(id, priority=0)` and `retry_jobs(..., priority=0)` re-enqueue and
 stamp the archive row with `retried_at`/`retried_as` rather than deleting it.
 
+If today's partition is missing, both raise `PartitionError`: fix partition
+maintenance, then retry.
+
 **Pass `priority=-100` for any bulk or historical retry.** `dead_letter` does not
 record what the failed job's priority was, so it comes from you, and the default
 of `0` is right only for an operator retrying one recent failure. A few hundred
