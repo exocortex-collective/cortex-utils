@@ -26,13 +26,13 @@ from collections.abc import Sequence
 
 import psycopg2
 
+from cortex_utils.db import try_rollback
 from cortex_utils.log import get_logger
 from cortex_utils.queue.add_retry_columns import add_retry_columns
 from cortex_utils.queue.dead_letter import DeadLetterManager
 from cortex_utils.queue.ops import (
     DEFAULT_MAX_ATTEMPTS,
     QueueError,
-    _try_rollback,
     _tx,
     ensure_attempt_columns_not_null,
     ensure_claim_token_column,
@@ -383,7 +383,7 @@ def _unlock_schema(conn: psycopg2.extensions.connection) -> None:
     # the unlock would then raise InFailedSqlTransaction, leaving a
     # SESSION-scoped lock held for the life of the connection, which serialises
     # every later boot on it behind a lock nobody holds deliberately.
-    _try_rollback(conn)
+    try_rollback(conn)
     with _tx(conn) as cur:
         cur.execute("SELECT pg_advisory_unlock(hashtext('cortex_queue_schema'))")
         if not cur.fetchone()[0]:

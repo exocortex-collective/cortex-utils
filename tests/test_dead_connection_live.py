@@ -9,14 +9,22 @@ from __future__ import annotations
 
 import os
 from datetime import date
+from unittest.mock import MagicMock
 
 import pytest
 
 psycopg2 = pytest.importorskip("psycopg2")
 
-from cortex_utils.queue import schema  # noqa: E402
+from cortex_utils.queue import dead_letter, schema  # noqa: E402
 from cortex_utils.queue.ops import QueueError, _tx  # noqa: E402
 from cortex_utils.queue.partitions import PartitionManager  # noqa: E402
+from cortex_utils.triage_config.importer import ConfigImportError, import_yaml_to_db  # noqa: E402
+from cortex_utils.triage_config.linked_list import (  # noqa: E402
+    LinkedListError,
+    delete_rule,
+    insert_rule_after,
+    update_rule_content,
+)
 
 DSN = os.environ.get("CORTEX_TEST_DSN")
 
@@ -100,3 +108,49 @@ def test_drop_partition_raises_the_error_that_reported_the_death(conn, monkeypat
     monkeypatch.setattr(manager, "_drop_locked", lambda *a, **k: _die(conn))
     with pytest.raises(psycopg2.OperationalError):
         manager.drop_partition(date(2026, 1, 1))
+
+
+CONFIG = "version: 1\nlabel_prefix: C\ndefault_label: U\nchains: {main: {rules: []}}\n"
+
+
+@pytest.mark.parametrize(
+    ("call", "wrapper"),
+    [
+        (lambda c: import_yaml_to_db(c, CONFIG, "test"), ConfigImportError),
+        (lambda c: insert_rule_after(c, 1, None, {}), LinkedListError),
+        (lambda c: delete_rule(c, 1), LinkedListError),
+        (lambda c: update_rule_content(c, 1, {"rule_name": "x"}), LinkedListError),
+    ],
+    ids=["import", "insert", "delete", "update"],
+)
+def test_triage_config_wraps_the_error_that_reported_the_death(conn, call, wrapper) -> None:
+    _kill(conn)
+    with pytest.raises(wrapper) as excinfo:
+        call(conn)
+    assert isinstance(excinfo.value.__cause__, psycopg2.OperationalError)
+
+
+def test_retry_jobs_logs_the_death_and_stops(conn, monkeypatch) -> None:
+    log = MagicMock()
+    monkeypatch.setattr(dead_letter, "log", log)
+    manager = dead_letter.DeadLetterManager(conn)
+    monkeypatch.setattr(manager, "list_jobs", lambda **_: [{"id": i} for i in (1, 2, 3, 4)])
+    tried, deaths = [], []
+
+    def retry_job(job_id, **_):
+        tried.append(job_id)
+        if job_id == 2:
+            try:
+                _die(conn)
+            except psycopg2.OperationalError as exc:
+                deaths.append(str(exc))
+                raise
+        return True
+
+    monkeypatch.setattr(manager, "retry_job", retry_job)
+    assert manager.retry_jobs() == 1
+    assert tried == [1, 2]
+    failed, stopped = log.error.call_args_list
+    assert failed.kwargs["dead_letter_id"] == 2
+    assert [failed.kwargs["error"]] == deaths
+    assert stopped.kwargs == {"not_attempted": 2}

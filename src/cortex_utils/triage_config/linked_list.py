@@ -9,6 +9,8 @@ from typing import Any
 
 import psycopg2
 
+from cortex_utils.db import try_rollback
+
 logger = logging.getLogger(__name__)
 
 
@@ -256,7 +258,7 @@ def insert_rule_after(
         return new_rule_id
 
     except Exception as e:
-        conn.rollback()
+        try_rollback(conn)
         raise LinkedListError(f"Failed to insert rule: {e}") from e
     finally:
         cursor.close()
@@ -323,7 +325,7 @@ def delete_rule(conn: psycopg2.extensions.connection, rule_id: int) -> None:
         logger.info(f"Deleted rule {rule_id} from chain {chain_id}")
 
     except Exception as e:
-        conn.rollback()
+        try_rollback(conn)
         raise LinkedListError(f"Failed to delete rule: {e}") from e
     finally:
         cursor.close()
@@ -475,7 +477,7 @@ def update_rule_content(
         logger.info(f"Updated rule {rule_id}")
 
     except Exception as e:
-        conn.rollback()
+        try_rollback(conn)
         raise LinkedListError(f"Failed to update rule: {e}") from e
     finally:
         cursor.close()

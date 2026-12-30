@@ -18,13 +18,13 @@ from typing import Any
 
 import psycopg2
 
+from cortex_utils.db import try_rollback
 from cortex_utils.log import get_logger
 from cortex_utils.queue.dead_letter import DeadLetterManager
 from cortex_utils.queue.ops import (
     PartitionError,
     PartitionNotAttachedError,
     QueueTableNotFoundError,
-    _try_rollback,
     _tx,
     retire_stranded,
     server_today,
@@ -220,7 +220,7 @@ class PartitionManager:
             # connection the caller is likely to keep. Measured -- without this,
             # the backend sits `idle in transaction` with the lock and the next
             # writer gets LockNotAvailable; with it, `idle` and no locks.
-            _try_rollback(self.conn)
+            try_rollback(self.conn)
             raise
 
     def _drop_locked(

@@ -59,6 +59,7 @@ from typing import Any, Literal
 import psycopg2
 from psycopg2.extras import Json
 
+from cortex_utils.db import try_rollback
 from cortex_utils.log import get_logger
 from cortex_utils.queue.retry import (
     DEFAULT_BASE_SECONDS,
@@ -201,22 +202,8 @@ def _tx(
     try:
         yield from _tx_body(conn, commit, lock_timeout_ms)
     finally:
-        if was_autocommit and _try_rollback(conn):
+        if was_autocommit and try_rollback(conn):
             conn.autocommit = True
-
-
-def _try_rollback(conn: psycopg2.extensions.connection) -> bool:
-    """Roll back during cleanup, without replacing the error in flight.
-
-    On a dead connection rollback() raises InterfaceError, which would hide the
-    OperationalError that reported the death. False means the rollback failed.
-    """
-    try:
-        conn.rollback()
-    except psycopg2.Error as exc:
-        log.warning("Could not roll back; the connection is unusable", error=str(exc))
-        return False
-    return True
 
 
 def _tx_body(
@@ -246,11 +233,11 @@ def _tx_body(
             yield cur
         conn.commit()
     except psycopg2.errors.UndefinedColumn as exc:
-        _try_rollback(conn)
+        try_rollback(conn)
         _reraise_missing_migration(exc)
         raise
     except Exception:
-        _try_rollback(conn)
+        try_rollback(conn)
         raise
 
 
