@@ -42,8 +42,7 @@ enqueue() takes commit=False for callers that must land the job atomically with
 their own work -- approving a proposal and queueing its apply job, or moving a
 row out of dead_letter and re-queueing it. Committing those separately would let
 a crash between them leave the two halves disagreeing. In that mode the caller
-owns the transaction entirely, which is the convention retry.fail_or_retry
-already follows.
+owns the transaction entirely.
 """
 
 from __future__ import annotations
