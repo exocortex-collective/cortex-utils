@@ -541,13 +541,13 @@ name: an existing cryo schema satisfies the shared one without a rename.*
 
 ### Errors from `resubmit()`
 
-It raises for three different conditions, and a batch caller has to tell them
-apart:
+A batch caller has to tell these conditions apart:
 
 | condition | exception | what to do |
 |---|---|---|
 | both `dedup_key` and `dedup_keys` | `QueueError` | fix the call |
 | the id is not a failed row | **`JobNotFailedError`** | skip it and carry on — someone already handled it, or the id is stale |
+| today's partition is missing | `PartitionError` (a `QueueError`) | fix partition maintenance, then resubmit; nothing was changed |
 | the cancel could not update the row | `QueueError` | an internal invariant broke; the enqueue is rolled back |
 
 `JobNotFailedError` subclasses `QueueError`, so existing `except QueueError`
