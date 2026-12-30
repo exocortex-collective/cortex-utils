@@ -18,15 +18,10 @@ from cortex_utils.learning import (
 )
 
 
-def make_conn(
-    fetchall: list | None = None, fetchone: object = "unset"
-) -> tuple[MagicMock, MagicMock]:
+def make_conn(fetchone: object) -> tuple[MagicMock, MagicMock]:
     conn = MagicMock()
     cur = MagicMock()
-    if fetchall is not None:
-        cur.fetchall.return_value = fetchall
-    if fetchone != "unset":
-        cur.fetchone.return_value = fetchone
+    cur.fetchone.return_value = fetchone
     conn.cursor.return_value.__enter__.return_value = cur
     conn.cursor.return_value.__exit__.return_value = False
     return conn, cur

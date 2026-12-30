@@ -6,11 +6,6 @@ job and turns the proposal into a triage email-mapping. Routing the apply
 through the shared ``queue`` table makes it durable, retryable (via
 ``fail_or_retry``), and visible in the queue-depth view — the same machinery
 every other Cortex worker uses.
-
-This module owns only the enqueue and the "was the taught mail archived?" signal.
-The consumer claims from ``APPLY_QUEUE`` with ``cortex_utils.queue`` like any
-other worker; its loop and the mapping HTTP call live in the service that runs
-the bot.
 """
 
 from __future__ import annotations
