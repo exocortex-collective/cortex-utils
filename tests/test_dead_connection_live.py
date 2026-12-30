@@ -15,6 +15,9 @@ import pytest
 
 psycopg2 = pytest.importorskip("psycopg2")
 
+from click.testing import CliRunner  # noqa: E402
+
+from cortex_utils import cli  # noqa: E402
 from cortex_utils.queue import dead_letter, schema  # noqa: E402
 from cortex_utils.queue.ops import QueueError, _tx  # noqa: E402
 from cortex_utils.queue.partitions import PartitionManager  # noqa: E402
@@ -113,7 +116,7 @@ def test_drop_partition_raises_the_error_that_reported_the_death(conn, monkeypat
 CONFIG = "version: 1\nlabel_prefix: C\ndefault_label: U\nchains: {main: {rules: []}}\n"
 
 
-@pytest.mark.parametrize(
+CONFIG_CALLS = pytest.mark.parametrize(
     ("call", "wrapper"),
     [
         (lambda c: import_yaml_to_db(c, CONFIG, "test"), ConfigImportError),
@@ -123,11 +126,37 @@ CONFIG = "version: 1\nlabel_prefix: C\ndefault_label: U\nchains: {main: {rules: 
     ],
     ids=["import", "insert", "delete", "update"],
 )
+
+
+@CONFIG_CALLS
 def test_triage_config_wraps_the_error_that_reported_the_death(conn, call, wrapper) -> None:
     _kill(conn)
     with pytest.raises(wrapper) as excinfo:
         call(conn)
     assert isinstance(excinfo.value.__cause__, psycopg2.OperationalError)
+
+
+@CONFIG_CALLS
+def test_triage_config_rolls_back_an_ordinary_error(conn, call, wrapper) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SET search_path = pg_catalog")  # no triage tables here
+    conn.commit()
+    with pytest.raises(wrapper) as excinfo:
+        call(conn)
+    assert isinstance(excinfo.value.__cause__, psycopg2.errors.UndefinedTable)
+    assert conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
+
+
+def test_the_retry_command_exits_1_when_the_connection_dies(conn, monkeypatch) -> None:
+    manager = dead_letter.DeadLetterManager
+    monkeypatch.setattr(cli, "get_connection", lambda _: conn)
+    monkeypatch.setattr(manager, "ensure_table", lambda _: None)
+    monkeypatch.setattr(manager, "list_jobs", lambda *_, **__: [{"id": 1}, {"id": 2}])
+    monkeypatch.setattr(manager, "retry_job", lambda *_, **__: _die(conn))
+    result = CliRunner().invoke(cli.main, ["dead-letter", "retry"])
+    assert result.exit_code == 1
+    assert "Retried 0 jobs" in result.output
+    assert isinstance(result.exception, SystemExit)
 
 
 def test_retry_jobs_logs_the_death_and_stops(conn, monkeypatch) -> None:

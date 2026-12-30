@@ -477,7 +477,7 @@ def test_the_cli_can_ask_for_backfill_priority() -> None:
 
     monkey = pytest.MonkeyPatch()
     monkey.setattr(cli_mod, "DeadLetterManager", _Manager)
-    monkey.setattr(cli_mod, "get_connection", lambda config: MagicMock())
+    monkey.setattr(cli_mod, "get_connection", lambda config: MagicMock(closed=0))
     try:
         result = CliRunner().invoke(
             main, ["dead-letter", "retry", "--queue", "q", "--priority", "-100", "--dry-run"]
