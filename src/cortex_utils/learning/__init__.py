@@ -6,9 +6,6 @@ triage classified, and record it as a learning opportunity to propose a rule.
 
 from cortex_utils.learning.apply import (
     APPLY_QUEUE,
-    ApplyJob,
-    claim_proposal_apply_jobs,
-    complete_apply_job,
     enqueue_proposal_apply,
     taught_mail_archived,
 )
@@ -89,9 +86,6 @@ __all__ = [
     "mark_proposal_deferred",
     "mark_proposal_failed",
     "APPLY_QUEUE",
-    "ApplyJob",
     "enqueue_proposal_apply",
-    "claim_proposal_apply_jobs",
-    "complete_apply_job",
     "taught_mail_archived",
 ]

@@ -9,9 +9,6 @@ from cortex_utils.learning import (
     APPLY_QUEUE,
     DEFERRED,
     FAILED,
-    ApplyJob,
-    claim_proposal_apply_jobs,
-    complete_apply_job,
     enqueue_proposal_apply,
     get_proposal_by_id,
     mark_proposal_applied,
@@ -21,15 +18,10 @@ from cortex_utils.learning import (
 )
 
 
-def make_conn(
-    fetchall: list | None = None, fetchone: object = "unset"
-) -> tuple[MagicMock, MagicMock]:
+def make_conn(fetchone: object) -> tuple[MagicMock, MagicMock]:
     conn = MagicMock()
     cur = MagicMock()
-    if fetchall is not None:
-        cur.fetchall.return_value = fetchall
-    if fetchone != "unset":
-        cur.fetchone.return_value = fetchone
+    cur.fetchone.return_value = fetchone
     conn.cursor.return_value.__enter__.return_value = cur
     conn.cursor.return_value.__exit__.return_value = False
     return conn, cur
@@ -52,39 +44,6 @@ def test_enqueue_honours_priority() -> None:
     conn, cur = make_conn(fetchone=(1,))
     enqueue_proposal_apply(conn, 3, priority=-100)
     assert cur.execute.call_args_list[0].args[1][2] == -100
-
-
-# --- claim ---
-
-
-def test_claim_maps_rows_to_apply_jobs() -> None:
-    conn, cur = make_conn(
-        fetchall=[
-            (11, {"proposal_id": 7}, 0, 3),
-            (12, {"proposal_id": 9}, 2, 3),
-        ]
-    )
-    jobs = claim_proposal_apply_jobs(conn, limit=5)
-    assert jobs == [
-        ApplyJob(job_id=11, proposal_id=7, attempts=0, max_attempts=3),
-        ApplyJob(job_id=12, proposal_id=9, attempts=2, max_attempts=3),
-    ]
-    sql, params = cur.execute.call_args_list[0].args
-    assert "FOR UPDATE SKIP LOCKED" in sql
-    assert params == (APPLY_QUEUE, 5)
-
-
-def test_claim_empty() -> None:
-    conn, _ = make_conn(fetchall=[])
-    assert claim_proposal_apply_jobs(conn) == []
-
-
-def test_complete_marks_job_completed() -> None:
-    conn, cur = make_conn()
-    complete_apply_job(conn, 11)
-    sql, params = cur.execute.call_args_list[0].args
-    assert "status = 'completed'" in sql
-    assert params == (11,)
 
 
 # --- terminal transitions (guarded on status='approved') ---
