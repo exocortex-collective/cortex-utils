@@ -39,7 +39,9 @@ from cortex_utils.log import get_logger
 from cortex_utils.queue.ops import (
     SELF_HEALED_MARKER,
     JobNotFailedError,
+    PartitionError,
     QueueError,
+    _is_missing_partition,
     _tx,
     enqueue,
     is_dedup_value,
@@ -494,9 +496,17 @@ def resubmit(
             dedup_key = dedup_keys.get(queue_name)
 
         # commit=False: the cancel below must land with it or not at all.
-        new_id = enqueue(
-            conn, queue_name, payload, priority=priority, dedup_key=dedup_key, commit=False
-        )
+        try:
+            new_id = enqueue(
+                conn, queue_name, payload, priority=priority, dedup_key=dedup_key, commit=False
+            )
+        except psycopg2.errors.CheckViolation as exc:
+            if not _is_missing_partition(exc):
+                raise
+            raise PartitionError(
+                f"cannot resubmit job {job_id}: today's queue partition is missing. "
+                "Fix partition maintenance, then resubmit."
+            ) from exc
 
         # The whole key, not just id: (id, created_at) is what the table
         # declares, and this reads then writes. fail_or_retry addresses rows the

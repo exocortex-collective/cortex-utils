@@ -34,6 +34,7 @@ from cortex_utils.queue.inspect import failures, health, resubmit, stuck  # noqa
 from cortex_utils.queue.ops import (  # noqa: E402
     SELF_HEALED_MARKER,
     JobNotFailedError,
+    PartitionError,
     QueueError,
     QueueTableNotFoundError,
     enqueue,
@@ -482,6 +483,41 @@ def test_resubmit_keeps_the_original_priority(conn) -> None:
         assert cur.fetchone()[0] == -100, "a backfill replay must not jump the queue"
 
 
+def test_resubmit_names_partition_maintenance_when_today_has_no_partition(conn) -> None:
+    yesterday = _server_today(conn) - timedelta(days=1)
+    _partition(conn, yesterday)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO queue (queue_name, payload, status, created_at) "
+            "VALUES ('triage', '{}'::jsonb, 'failed', %s) RETURNING id",
+            (yesterday,),
+        )
+        failed_id = cur.fetchone()[0]
+    conn.commit()
+
+    with pytest.raises(PartitionError, match="partition maintenance"):
+        resubmit(conn, failed_id)
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, status FROM queue")
+        assert cur.fetchall() == [(failed_id, "failed")]
+
+
+def test_resubmit_does_not_blame_partitions_for_a_real_check_violation(conn) -> None:
+    _partition(conn, _server_today(conn))
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO queue (queue_name, payload, status) "
+            "VALUES ('triage', '{}'::jsonb, 'failed') RETURNING id"
+        )
+        failed_id = cur.fetchone()[0]
+        cur.execute("ALTER TABLE queue ADD CONSTRAINT no_pending CHECK (status <> 'pending')")
+    conn.commit()
+
+    with pytest.raises(psycopg2.errors.CheckViolation, match="no_pending"):
+        resubmit(conn, failed_id)
+
+
 def test_resubmit_refuses_a_row_that_is_not_failed(conn) -> None:
     """Duplicating a processing job would run it twice and cancel it under a
     live worker."""
@@ -773,7 +809,7 @@ def test_zero_partitions_on_a_partitioned_table_is_distinguishable(conn) -> None
 
 
 def test_a_stale_id_and_an_internal_bug_raise_different_exceptions(conn) -> None:
-    """cryo's G11, first half. resubmit() raises for three conditions and a
+    """cryo's G11, first half. resubmit() raises for several conditions and a
     batch caller has to tell them apart:
 
       caller error (both dedup args)  -> QueueError, a programming mistake

@@ -114,9 +114,9 @@ class QueueError(RuntimeError):
 class JobNotFailedError(QueueError):
     """resubmit() was given a job id that is not a failed row.
 
-    Its own condition, because resubmit() raises for three different things and
-    a batch caller has to tell them apart: a caller error (both dedup arguments),
-    THIS -- the ordinary "someone already handled it, or the id was stale" -- and
+    Its own condition, because a batch caller has to tell apart the things
+    resubmit() raises for: a caller error (both dedup arguments), a missing
+    partition, THIS -- the ordinary "someone already handled it, or the id was stale" -- and
     the cancel-rollback path, which resubmit's own comment calls "not a race, it
     is a bug".
 
