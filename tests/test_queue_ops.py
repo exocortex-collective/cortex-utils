@@ -1198,16 +1198,18 @@ def test_every_primitive_that_touches_claimed_by_names_the_remedy() -> None:
         assert "search_path" in str(excinfo.value), label
 
 
-def test_a_failed_unlock_on_a_live_connection_is_raised(monkeypatch) -> None:
+def test_a_failed_unlock_does_not_hide_the_schema_error(monkeypatch) -> None:
     from cortex_utils.queue import schema
 
     conn = _conn(fetchone=(True,))
-    conn.closed = 0
     conn.cur.raise_on = "pg_advisory_unlock"
     conn.cur.error = psycopg2.OperationalError("canceled")
-    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", lambda *_: "ok")
-    with pytest.raises(psycopg2.OperationalError, match="canceled"):
+    monkeypatch.setattr(
+        schema, "_ensure_queue_schema_locked", MagicMock(side_effect=QueueError("wrong shape"))
+    )
+    with pytest.raises(QueueError, match="wrong shape"):
         schema.ensure_queue_schema(conn)
+    assert "pg_advisory_unlock" in conn.cur.executed[-1][0]
 
 
 def test_a_failed_rollback_does_not_hide_the_missing_column_remedy() -> None:

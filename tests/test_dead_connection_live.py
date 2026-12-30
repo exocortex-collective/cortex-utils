@@ -82,6 +82,12 @@ def test_ensure_queue_schema_keeps_the_error_when_the_unlock_finds_the_death(
         schema.ensure_queue_schema(conn)
 
 
+def test_ensure_queue_schema_raises_when_only_the_unlock_fails(conn, monkeypatch) -> None:
+    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", lambda c, _: _kill(c))
+    with pytest.raises(psycopg2.OperationalError):
+        schema.ensure_queue_schema(conn)
+
+
 def test_ensure_queue_schema_raises_the_error_that_reported_the_death(conn, monkeypatch) -> None:
     monkeypatch.setattr(schema, "_ensure_queue_schema_locked", lambda c, _: _die(c))
     with pytest.raises(psycopg2.OperationalError):
