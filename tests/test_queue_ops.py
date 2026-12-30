@@ -1198,6 +1198,13 @@ def test_every_primitive_that_touches_claimed_by_names_the_remedy() -> None:
         assert "search_path" in str(excinfo.value), label
 
 
+def test_a_failed_rollback_does_not_hide_the_missing_column_remedy() -> None:
+    conn = _conn_without_claimed_by()
+    conn.rollback.side_effect = psycopg2.InterfaceError("connection already closed")
+    with pytest.raises(QueueError, match="ensure_claim_token_column"):
+        claim(conn, "triage", WORKER)
+
+
 @pytest.mark.parametrize(
     ("bad_column", "sql"),
     [

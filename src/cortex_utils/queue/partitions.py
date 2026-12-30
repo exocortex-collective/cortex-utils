@@ -24,6 +24,7 @@ from cortex_utils.queue.ops import (
     PartitionError,
     PartitionNotAttachedError,
     QueueTableNotFoundError,
+    _try_rollback,
     _tx,
     retire_stranded,
     server_today,
@@ -219,7 +220,7 @@ class PartitionManager:
             # connection the caller is likely to keep. Measured -- without this,
             # the backend sits `idle in transaction` with the lock and the next
             # writer gets LockNotAvailable; with it, `idle` and no locks.
-            self.conn.rollback()
+            _try_rollback(self.conn)
             raise
 
     def _drop_locked(
