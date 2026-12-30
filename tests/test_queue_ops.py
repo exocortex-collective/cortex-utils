@@ -585,6 +585,15 @@ def test_claim_token_column_is_added_when_absent_under_a_lock_timeout() -> None:
     assert "lock_timeout" in sql, "a boot must fail fast, not wedge the pipeline"
 
 
+# --- package surface --------------------------------------------------------
+
+
+def test_the_package_exports_fail_or_retry() -> None:
+    from cortex_utils import queue as pkg
+
+    assert pkg.fail_or_retry is fail_or_retry
+
+
 # --- the transaction actually completes -------------------------------------
 
 

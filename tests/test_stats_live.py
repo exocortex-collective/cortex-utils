@@ -11,6 +11,7 @@ import pytest
 
 psycopg2 = pytest.importorskip("psycopg2")
 
+from cortex_utils.queue.ops import enqueue  # noqa: E402
 from cortex_utils.queue.schema import queue_ddl  # noqa: E402
 from cortex_utils.queue.stats import (  # noqa: E402
     get_queue_depth,
@@ -47,7 +48,30 @@ def conn():
         c.close()
 
 
-@pytest.mark.parametrize("read", [get_queue_stats, get_queue_depth, get_stale_jobs])
+READS = [get_queue_stats, get_queue_depth, get_stale_jobs]
+
+
+@pytest.mark.parametrize("read", READS)
 def test_a_read_leaves_no_transaction_open(conn, read) -> None:
     read(conn)
     assert conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
+
+
+@pytest.mark.parametrize("read", READS)
+def test_a_failed_read_leaves_no_transaction_open(conn, read) -> None:
+    with conn.cursor() as cur:
+        cur.execute("DROP TABLE queue CASCADE")
+    conn.commit()
+    with pytest.raises(psycopg2.errors.UndefinedTable):
+        read(conn)
+    assert conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
+
+
+def test_depth_counts_only_pending_jobs_per_queue(conn) -> None:
+    done = enqueue(conn, "parse", {})
+    for queue_name in ("parse", "triage", "triage"):
+        enqueue(conn, queue_name, {})
+    with conn.cursor() as cur:
+        cur.execute("UPDATE queue SET status = 'completed' WHERE id = %s", (done,))
+    conn.commit()
+    assert get_queue_depth(conn) == {"parse": 1, "triage": 2}

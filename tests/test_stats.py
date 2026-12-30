@@ -114,9 +114,7 @@ def test_report_timestamp_comes_from_the_server() -> None:
     """The history window this report describes is bounded by the server's NOW(),
     so stamping the report itself with this process's clock would date it by a
     different clock than the data it summarises."""
-    conn = _conn()
-    get_queue_stats(conn)
-    assert any("SELECT NOW()" in s for s, _ in conn.cur.executed)
+    assert get_queue_stats(_conn())["timestamp"] == "2026-03-01T00:00:00+00:00"
 
 
 def test_each_status_lands_in_its_own_field() -> None:
