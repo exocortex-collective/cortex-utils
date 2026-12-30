@@ -1198,6 +1198,18 @@ def test_every_primitive_that_touches_claimed_by_names_the_remedy() -> None:
         assert "search_path" in str(excinfo.value), label
 
 
+def test_a_failed_unlock_on_a_live_connection_is_raised(monkeypatch) -> None:
+    from cortex_utils.queue import schema
+
+    conn = _conn(fetchone=(True,))
+    conn.closed = 0
+    conn.cur.raise_on = "pg_advisory_unlock"
+    conn.cur.error = psycopg2.OperationalError("canceled")
+    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", lambda *_: "ok")
+    with pytest.raises(psycopg2.OperationalError, match="canceled"):
+        schema.ensure_queue_schema(conn)
+
+
 def test_a_failed_rollback_does_not_hide_the_missing_column_remedy() -> None:
     conn = _conn_without_claimed_by()
     conn.rollback.side_effect = psycopg2.InterfaceError("connection already closed")

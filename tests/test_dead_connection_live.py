@@ -15,7 +15,7 @@ import pytest
 psycopg2 = pytest.importorskip("psycopg2")
 
 from cortex_utils.queue import schema  # noqa: E402
-from cortex_utils.queue.ops import _tx  # noqa: E402
+from cortex_utils.queue.ops import QueueError, _tx  # noqa: E402
 from cortex_utils.queue.partitions import PartitionManager  # noqa: E402
 
 DSN = os.environ.get("CORTEX_TEST_DSN")
@@ -34,8 +34,8 @@ def conn():
         c.close()
 
 
-def _die(conn) -> None:
-    """Kill the server side of conn, then run a statement on it."""
+def _kill(conn) -> None:
+    """Kill the server side of conn. psycopg2 does not notice until it next uses it."""
     killer = psycopg2.connect(DSN)
     killer.autocommit = True
     try:
@@ -44,6 +44,11 @@ def _die(conn) -> None:
             assert cur.fetchone()[0], "the backend did not exit"
     finally:
         killer.close()
+
+
+def _die(conn) -> None:
+    """Kill conn, then run a statement on it."""
+    _kill(conn)
     with conn.cursor() as cur:
         cur.execute("SELECT 1")
 
@@ -54,6 +59,27 @@ def test_tx_raises_the_error_that_reported_the_death(conn, autocommit, lock_time
     with pytest.raises(psycopg2.OperationalError):
         with _tx(conn, lock_timeout_ms=lock_timeout_ms):
             _die(conn)
+
+
+def test_tx_keeps_the_callers_error_when_rollback_finds_the_death(conn) -> None:
+    """Here rollback() raises OperationalError, not InterfaceError."""
+    with pytest.raises(ValueError, match="caller"):
+        with _tx(conn) as cur:
+            cur.execute("SELECT 1")
+            _kill(conn)
+            raise ValueError("caller")
+
+
+def test_ensure_queue_schema_keeps_the_error_when_the_unlock_finds_the_death(
+    conn, monkeypatch
+) -> None:
+    def fail(c, _):
+        _kill(c)
+        raise QueueError("wrong shape")
+
+    monkeypatch.setattr(schema, "_ensure_queue_schema_locked", fail)
+    with pytest.raises(QueueError, match="wrong shape"):
+        schema.ensure_queue_schema(conn)
 
 
 def test_ensure_queue_schema_raises_the_error_that_reported_the_death(conn, monkeypatch) -> None:

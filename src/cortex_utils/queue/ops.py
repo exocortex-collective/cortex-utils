@@ -209,8 +209,7 @@ def _try_rollback(conn: psycopg2.extensions.connection) -> bool:
     """Roll back during cleanup, without replacing the error in flight.
 
     On a dead connection rollback() raises InterfaceError, which would hide the
-    OperationalError that reported the death. False means the connection is
-    unusable; the server has already rolled back and dropped its locks.
+    OperationalError that reported the death. False means the rollback failed.
     """
     try:
         conn.rollback()

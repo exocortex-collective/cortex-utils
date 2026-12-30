@@ -375,7 +375,8 @@ def ensure_queue_schema(
         # serialises every later boot on it behind a lock nobody holds
         # deliberately. Clear the transaction first, and never let this
         # displace the exception that sent us here.
-        if _try_rollback(conn):
+        _try_rollback(conn)
+        try:
             with _tx(conn) as cur:
                 cur.execute("SELECT pg_advisory_unlock(hashtext('cortex_queue_schema'))")
                 if not cur.fetchone()[0]:
@@ -388,6 +389,11 @@ def ensure_queue_schema(
                         "Released a schema lock this session did not hold",
                         hint="lock/unlock pairing in ensure_queue_schema",
                     )
+        except psycopg2.Error:
+            # A dead connection took the lock with it. On a live one the lock
+            # is still held, so that failure has to be heard.
+            if not conn.closed:
+                raise
 
 
 def _ensure_queue_schema_locked(
