@@ -759,6 +759,20 @@ def _is_missing_partition(exc: psycopg2.Error) -> bool:
     return not getattr(exc.diag, "constraint_name", None)
 
 
+@contextmanager
+def _names_missing_partition(action: str) -> Iterator[None]:
+    """Turn enqueue(commit=False)'s bare CheckViolation into a PartitionError."""
+    try:
+        yield
+    except psycopg2.errors.CheckViolation as exc:
+        if not _is_missing_partition(exc):
+            raise
+        raise PartitionError(
+            f"cannot {action}: today's queue partition is missing. "
+            "Fix partition maintenance, then try again."
+        ) from exc
+
+
 def is_dedup_value(value: Any) -> bool:
     """True if the queue can deduplicate on this value.
 

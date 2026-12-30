@@ -20,7 +20,7 @@ import pytest
 psycopg2 = pytest.importorskip("psycopg2")
 
 from cortex_utils.queue.dead_letter import DeadLetterManager  # noqa: E402
-from cortex_utils.queue.ops import QueueError  # noqa: E402
+from cortex_utils.queue.ops import PartitionError, QueueError  # noqa: E402
 from cortex_utils.queue.schema import queue_ddl  # noqa: E402
 
 DSN = os.environ.get("CORTEX_TEST_DSN")
@@ -173,6 +173,30 @@ def test_a_fresh_database_gets_the_same_shape(legacy_conn) -> None:
 
 
 # --- retry keeps the record --------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["retry_job", "retry_jobs"])
+def test_retry_names_partition_maintenance_when_today_has_no_partition(conn, call) -> None:
+    ids = _archive(conn, 2)
+    with conn.cursor() as cur:
+        cur.execute("DROP TABLE queue_today")
+    conn.commit()
+
+    mgr = DeadLetterManager(conn)
+    with pytest.raises(PartitionError, match="partition maintenance"):
+        mgr.retry_job(ids[0]) if call == "retry_job" else mgr.retry_jobs()
+    assert conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
+
+    assert [mgr.why_not_retryable(i) for i in ids] == ["", ""]
+
+
+def test_retry_does_not_blame_partitions_for_a_real_check_violation(conn) -> None:
+    [dl_id] = _archive(conn)
+    with conn.cursor() as cur:
+        cur.execute("ALTER TABLE queue ADD CONSTRAINT no_pending CHECK (status <> 'pending')")
+    conn.commit()
+    with pytest.raises(psycopg2.errors.CheckViolation, match="no_pending"):
+        DeadLetterManager(conn).retry_job(dl_id)
 
 
 def test_retry_leaves_the_archive_row_and_stamps_it(conn) -> None:

@@ -33,7 +33,14 @@ import psycopg2
 
 from cortex_utils.db import try_rollback
 from cortex_utils.log import get_logger
-from cortex_utils.queue.ops import QueueError, _tx, enqueue, index_present
+from cortex_utils.queue.ops import (
+    PartitionError,
+    QueueError,
+    _names_missing_partition,
+    _tx,
+    enqueue,
+    index_present,
+)
 
 log = get_logger()
 
@@ -367,6 +374,9 @@ class DeadLetterManager:
         not exist, was already retried, or was dismissed -- `why_not_retryable`
         gives the caller the difference, because telling an operator a row they
         can see in the list does not exist is worse than saying nothing.
+
+        Raises PartitionError, with nothing changed, if today's partition is
+        missing.
         """
         job = self.get_job(dead_letter_id)
         if not job:
@@ -399,9 +409,14 @@ class DeadLetterManager:
         # commit=False so the re-enqueue and the stamp land in one transaction:
         # committing separately would let a crash between them leave the job
         # queued with no record of where it came from.
-        new_id = enqueue(
-            self.conn, job["queue_name"], job["payload"], priority=priority, commit=False
-        )
+        try:
+            with _names_missing_partition(f"retry dead letter job {dead_letter_id}"):
+                new_id = enqueue(
+                    self.conn, job["queue_name"], job["payload"], priority=priority, commit=False
+                )
+        except PartitionError:
+            try_rollback(self.conn)
+            raise
 
         with self.conn.cursor() as cur:
             # The guards above read through get_job() and decided in Python;
@@ -494,7 +509,8 @@ class DeadLetterManager:
         point, so -100 is almost always what you want here -- see retry_job.
 
         Returns count of jobs retried. If the connection dies, the rest are left
-        for the next call.
+        for the next call. A missing partition raises PartitionError at once,
+        because every later job would fail the same way.
         """
         jobs = self.list_jobs(queue_name=queue_name, since=since, limit=10000)
         retried = 0
