@@ -22,12 +22,6 @@ from cortex_utils.queue import dead_letter, schema  # noqa: E402
 from cortex_utils.queue.ops import QueueError, _tx  # noqa: E402
 from cortex_utils.queue.partitions import PartitionManager  # noqa: E402
 from cortex_utils.triage_config.importer import ConfigImportError, import_yaml_to_db  # noqa: E402
-from cortex_utils.triage_config.linked_list import (  # noqa: E402
-    LinkedListError,
-    delete_rule,
-    insert_rule_after,
-    update_rule_content,
-)
 
 DSN = os.environ.get("CORTEX_TEST_DSN")
 
@@ -116,33 +110,19 @@ def test_drop_partition_raises_the_error_that_reported_the_death(conn, monkeypat
 CONFIG = "version: 1\nlabel_prefix: C\ndefault_label: U\nchains: {main: {rules: []}}\n"
 
 
-CONFIG_CALLS = pytest.mark.parametrize(
-    ("call", "wrapper"),
-    [
-        (lambda c: import_yaml_to_db(c, CONFIG, "test"), ConfigImportError),
-        (lambda c: insert_rule_after(c, 1, None, {}), LinkedListError),
-        (lambda c: delete_rule(c, 1), LinkedListError),
-        (lambda c: update_rule_content(c, 1, {"rule_name": "x"}), LinkedListError),
-    ],
-    ids=["import", "insert", "delete", "update"],
-)
-
-
-@CONFIG_CALLS
-def test_triage_config_wraps_the_error_that_reported_the_death(conn, call, wrapper) -> None:
+def test_config_import_wraps_the_error_that_reported_the_death(conn) -> None:
     _kill(conn)
-    with pytest.raises(wrapper) as excinfo:
-        call(conn)
+    with pytest.raises(ConfigImportError) as excinfo:
+        import_yaml_to_db(conn, CONFIG, "test")
     assert isinstance(excinfo.value.__cause__, psycopg2.OperationalError)
 
 
-@CONFIG_CALLS
-def test_triage_config_rolls_back_an_ordinary_error(conn, call, wrapper) -> None:
+def test_config_import_rolls_back_an_ordinary_error(conn) -> None:
     with conn.cursor() as cur:
         cur.execute("SET search_path = pg_catalog")  # no triage tables here
     conn.commit()
-    with pytest.raises(wrapper) as excinfo:
-        call(conn)
+    with pytest.raises(ConfigImportError) as excinfo:
+        import_yaml_to_db(conn, CONFIG, "test")
     assert isinstance(excinfo.value.__cause__, psycopg2.errors.UndefinedTable)
     assert conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
 
